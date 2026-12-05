@@ -229,7 +229,7 @@ def _run_nautilus_item(menu_path: str, name: str, target: str) -> int:
             f"'{NAUTILUS_FOLDER}' folder of\n{menu_path}.\n\n"
             "It was probably renamed or removed after Nautilus's menu was last "
             f"updated. Open {APP_NAME}, switch on Edit, and choose "
-            "Edit → Update Nautilus.",
+            "File → Update Nautilus.",
         )
         return 1
 

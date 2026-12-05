@@ -133,12 +133,11 @@ class MainWindow(QWidget):
         # somewhere (see `_handle_cut`).
         self.cut_nodes: list[MenuNode] = []
 
-        # The Edit menu: New Folder/New Item, Cut/Undo Cut/Paste, then Update
-        # Nautilus/Clear Nautilus. Always
-        # listed, so the menu has a fixed shape, but each is enabled only in
-        # edit mode and only when it applies; `_update_edit_actions` decides.
-        # The shortcuts are the usual ones and, like the menu items, do
-        # nothing while disabled.
+        # The Edit menu: New Folder/New Item, then Cut/Undo Cut/Paste. Always
+        # listed, so the menu has a fixed shape, but each item is enabled only
+        # in edit mode and only when it applies; `_update_edit_actions`
+        # decides. The shortcuts are the usual ones and, like the menu items,
+        # do nothing while disabled.
         self.new_folder_action = self._edit_action(
             "New &Folder…", QKeySequence("Ctrl+Shift+N"), self._handle_new_folder
         )
@@ -152,17 +151,20 @@ class MainWindow(QWidget):
         self.paste_action = self._edit_action(
             "&Paste", QKeySequence.StandardKey.Paste, self._handle_paste
         )
-        # Rare and deliberate, so no shortcut.
-        self.update_nautilus_action = self._edit_action(
-            "Update &Nautilus", None, self._handle_update_nautilus
-        )
-        self.clear_nautilus_action = self._edit_action(
-            "C&lear Nautilus Items", None, self._handle_clear_nautilus
-        )
+        # The File menu: Update Nautilus/Clear Nautilus, then Exit. None of
+        # them is an `_edit_action`: none changes the menu file, so all three
+        # are enabled in both modes. The Nautilus pair is rare and deliberate,
+        # so no shortcut; nor has Exit one of its own — Esc already closes.
+        self.update_nautilus_action = QAction("Update &Nautilus", self)
+        self.update_nautilus_action.triggered.connect(self._handle_update_nautilus)
+        self.clear_nautilus_action = QAction("C&lear Nautilus Items", self)
+        self.clear_nautilus_action.triggered.connect(self._handle_clear_nautilus)
+        self.exit_action = QAction("E&xit", self)
+        self.exit_action.triggered.connect(self.close)
         self.menu_bar = menu_bar = QMenuBar(self)
         # windowchrome's menu look (README §14): the gray edges, the roomy
         # items, and a disabled item never highlighted. Set on the bar, it
-        # reaches the drop-down too: a QMenu made by `addMenu(title)` is the
+        # reaches the drop-downs too: a QMenu made by `addMenu(title)` is the
         # bar's child. The colors are the menu list's own orange rather than
         # the desktop accent, and the type a point under the window's.
         apply_menus(
@@ -172,6 +174,12 @@ class MainWindow(QWidget):
             hover=HOVER_BG,
             point_size=UI_POINT_SIZE - 1,
         )
+        file_menu = menu_bar.addMenu("&File")
+        assert file_menu is not None
+        file_menu.addAction(self.update_nautilus_action)
+        file_menu.addAction(self.clear_nautilus_action)
+        file_menu.addSeparator()
+        file_menu.addAction(self.exit_action)
         edit_menu = menu_bar.addMenu("&Edit")
         assert edit_menu is not None
         edit_menu.addAction(self.new_folder_action)
@@ -180,13 +188,8 @@ class MainWindow(QWidget):
         edit_menu.addAction(self.cut_action)
         edit_menu.addAction(self.undo_cut_action)
         edit_menu.addAction(self.paste_action)
-        edit_menu.addSeparator()
-        edit_menu.addAction(self.update_nautilus_action)
-        edit_menu.addAction(self.clear_nautilus_action)
-        # Everything in it is for editing, so outside edit mode the bar is
-        # hidden outright: most of the time this is a pop-up launcher, and a
-        # menu bar of greyed-out items is just a strip of wasted space.
-        menu_bar.setVisible(False)
+        # The bar is shown in both modes, since the File menu works in both;
+        # outside edit mode the Edit menu's items are simply greyed out.
 
         self.tree.level_changed.connect(self._update_edit_actions)
         self.tree.selection_changed.connect(self._update_edit_actions)
@@ -244,14 +247,14 @@ class MainWindow(QWidget):
         return action
 
     def _handle_edit_toggled(self, enabled: bool) -> None:
-        """The Edit switch was flipped: show or hide everything editing needs.
+        """The Edit switch was flipped: show or hide the row action icons, and
+        enable or disable the Edit menu's items.
 
         Leaving edit mode abandons a pending cut rather than leaving items
         hidden with no visible way to bring them back — nothing is lost, since
         a cut never removed them from the menu file in the first place.
         """
         self.tree.set_edit_mode(enabled)
-        self.menu_bar.setVisible(enabled)
         if not enabled:
             self._clear_cut()
         self._update_edit_actions()
@@ -260,16 +263,13 @@ class MainWindow(QWidget):
         """Enable only the Edit menu items that apply to the current state.
 
         Nothing is enabled outside edit mode, and in it New Folder/New Item
-        and Update Nautilus/Clear Nautilus always are. Cut and Paste are the two halves
-        of one operation and are never offered at the same time: Cut until
-        something has been cut, then Undo Cut and Paste until those items land
-        somewhere.
+        always are. Cut and Paste are the two halves of one operation and are
+        never offered at the same time: Cut until something has been cut, then
+        Undo Cut and Paste until those items land somewhere.
         """
         editing = self.edit_toggle.isChecked()
         self.new_folder_action.setEnabled(editing)
         self.new_item_action.setEnabled(editing)
-        self.update_nautilus_action.setEnabled(editing)
-        self.clear_nautilus_action.setEnabled(editing)
         pending = editing and bool(self.cut_nodes)
         self.undo_cut_action.setEnabled(pending)
         self.paste_action.setEnabled(pending)
@@ -534,7 +534,7 @@ class MainWindow(QWidget):
         return folder is not None and siblings is folder.children
 
     def _handle_update_nautilus(self) -> None:
-        """Edit → Update Nautilus: offer the Nautilus folder's items in Nautilus.
+        """File → Update Nautilus: offer the Nautilus folder's items in Nautilus.
 
         Publishes what the file on disk says, since that is what the
         windowless launch Nautilus triggers will read: if it was changed
@@ -607,7 +607,7 @@ class MainWindow(QWidget):
             )
 
     def _handle_clear_nautilus(self) -> None:
-        """Edit → Clear Nautilus: take everything back off Nautilus's menu.
+        """File → Clear Nautilus: take everything back off Nautilus's menu.
 
         Leaves the menu file alone — the Nautilus folder and its items stay,
         and Update Nautilus offers them again.

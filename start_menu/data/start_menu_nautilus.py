@@ -2,7 +2,7 @@
 """Start Menu's Nautilus extension: the items of its "Nautilus" folder, on the right-click menu.
 
 Installed (copied) into ~/.local/share/nautilus-python/extensions/ by Start
-Menu's Edit → Update Nautilus, and loaded by nautilus-python when Nautilus
+Menu's File → Update Nautilus, and loaded by nautilus-python when Nautilus
 starts. It runs inside Nautilus, under the system python3, so it imports
 nothing from Start Menu and needs nothing but python3-nautilus.
 

@@ -29,7 +29,7 @@ If the menu file exists but has a problem (invalid YAML, or a menu entry that's 
 The window has five parts, top to bottom, inside a thin gray border:
 
 - **Title bar** — a navy blue bar with the window's title in the middle and minimize, maximize and close buttons on the right. It dims while another window has focus. Drag it to move the window, double-click it to maximize or restore, and drag any edge or corner of the window to resize it. Start Menu draws this bar itself rather than using the desktop's, so it stands out against a dark theme; its dialogs and message boxes get the same bar (with only a close button). File pickers are the desktop's own and keep its usual title bar. To reach the desktop's window menu — for **Always on Top**, say — press `Alt+Space`.
-- **Menu bar** — an **Edit** menu holding **New Folder** (`Ctrl+Shift+N`) and **New Item** (`Ctrl+N`), then **Cut** (`Ctrl+X`), **Undo Cut** (`Ctrl+Z`) and **Paste** (`Ctrl+V`). The menu bar is only shown in edit mode, and even then each item is greyed out unless it applies right now (see [Moving Items Between Folders](#moving-items-between-folders)).
+- **Menu bar** — a **File** menu holding **Update Nautilus** and **Clear Nautilus** (see [Nautilus Integration](#nautilus-integration)) and, below a separator line, **Exit**, which closes Start Menu; and an **Edit** menu holding **New Folder** (`Ctrl+Shift+N`) and **New Item** (`Ctrl+N`), then **Cut** (`Ctrl+X`), **Undo Cut** (`Ctrl+Z`) and **Paste** (`Ctrl+V`). The menu bar is always shown. The **File** menu works whether or not edit mode is on; the **Edit** menu's items are greyed out outside edit mode, and in it each is greyed out unless it applies right now (see [Moving Items Between Folders](#moving-items-between-folders)).
 - **Header** — a back arrow (`←`) button plus your current location as a breadcrumb (e.g. `Applications / Browsers`), shown whenever you've navigated into a folder. Clicking the arrow backs up one level, the same as pressing `←`. At the top level, where there's nothing to show and nowhere to back up to, the whole header disappears.
 - **The menu list** — the current folder's items, one per row, each with an icon and a label.
 - **Footer** — the edit mode toggle switch, and a row of key hints (`⏎ launch    e edit menu    q quit`).
@@ -78,7 +78,7 @@ By default, Start Menu opens ready to *use* the menu, not change it. To modify a
 
 Turning edit mode on does three things:
 
-1. The menu bar appears, with its **Edit** menu: **New Folder** and **New Item** are always available, **Cut**, **Undo Cut** and **Paste** whenever they apply (see [Moving Items Between Folders](#moving-items-between-folders)), and **Update Nautilus** and **Clear Nautilus** (see [Nautilus Integration](#nautilus-integration)).
+1. The **Edit** menu's items come alive: **New Folder** and **New Item** become available, and **Cut**, **Undo Cut** and **Paste** whenever they apply (see [Moving Items Between Folders](#moving-items-between-folders)).
 2. The currently highlighted row grows a set of action icons on its right edge: **move up**, **move down**, **edit**, and **delete** (in that order, right to left). These icons only ever appear on the highlighted row — move the highlight with the arrow keys and they follow it.
 3. You can select more than one row at a time — hold **Ctrl** and click to add or remove individual rows, or hold **Shift** and click to select a run of them. This is only useful for **Cut**; turning edit mode back off collapses the selection to a single row again.
 
@@ -205,11 +205,11 @@ Start Menu can add items to the right-click menu of **Nautilus** (the Files app)
 1. Create a folder at the **top level** of the menu named exactly **`Nautilus`** (Edit → New Folder).
 2. Put the items you want in Nautilus directly inside it, with Edit → New Item as usual. Folders inside it are ignored.
 3. For each item, choose **Show in Nautilus on**: *Folders* (the default), *Files*, or *Files & Folders*.
-4. Choose **Edit → Update Nautilus**. The first time, Start Menu offers to restart Nautilus, which it needs in order to load the menu. Restarting closes any open Nautilus windows. Say no and the menu appears the next time Nautilus starts.
+4. Choose **File → Update Nautilus**. The first time, Start Menu offers to restart Nautilus, which it needs in order to load the menu. Restarting closes any open Nautilus windows. Say no and the menu appears the next time Nautilus starts.
 
 Run **Update Nautilus** again whenever you add, rename or remove items in the folder. After the first time, an update takes effect immediately, with no restart. Changes to what an item *does* (its script, working directory, launch mode) need no update at all, since each launch reads the menu file fresh.
 
-To take all of Start Menu's items off Nautilus's menu, choose **Edit → Clear Nautilus**. It takes effect immediately, with no restart, and leaves your `Nautilus` folder untouched; **Update Nautilus** puts the items back.
+To take all of Start Menu's items off Nautilus's menu, choose **File → Clear Nautilus**. It takes effect immediately, with no restart, and leaves your `Nautilus` folder untouched; **Update Nautilus** puts the items back.
 
 Nautilus needs its Python extension support for this: `sudo apt install python3-nautilus`. Update Nautilus tells you if it's missing.
 

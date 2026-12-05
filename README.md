@@ -196,7 +196,7 @@ tmux must be installed (`sudo apt install tmux`). It's checked before anything i
 
 ### Nautilus integration
 
-Items can also appear on Nautilus's right-click menu, run on whatever was right-clicked. Put them in a **top-level folder named exactly `Nautilus`**, then switch on Edit and choose **Edit → Update Nautilus**. Only the scripts directly inside that folder are offered; folders inside it are ignored.
+Items can also appear on Nautilus's right-click menu, run on whatever was right-clicked. Put them in a **top-level folder named exactly `Nautilus`**, then choose **File → Update Nautilus**. Only the scripts directly inside that folder are offered; folders inside it are ignored.
 
 ```yaml
 menu:

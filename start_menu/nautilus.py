@@ -2,7 +2,7 @@
 
 Two halves, joined by a manifest file:
 
-  publish()   Edit → Update Nautilus. Installs the extension
+  publish()   File → Update Nautilus. Installs the extension
               (data/start_menu_nautilus.py) into nautilus-python's per-user
               extensions directory, and writes the manifest: which items to
               offer, and the command that runs Start Menu.
@@ -247,7 +247,7 @@ def publish(menu_path: str, nodes: list[MenuNode]) -> PublishResult:
 
 
 def clear() -> bool:
-    """Edit → Clear Nautilus: undo `publish`. True if anything was removed.
+    """File → Clear Nautilus: undo `publish`. True if anything was removed.
 
     Deletes the manifest and the installed extension. The manifest going is
     what takes the items off at once: an extension Nautilus already loaded
