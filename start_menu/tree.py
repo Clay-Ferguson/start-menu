@@ -12,19 +12,20 @@ from __future__ import annotations
 
 import os
 
-from PyQt6.QtCore import QModelIndex, QRect, QSize, Qt, pyqtSignal
+from PyQt6.QtCore import QEvent, QModelIndex, QRect, QSize, Qt, pyqtSignal
 from PyQt6.QtGui import QIcon, QStandardItem, QStandardItemModel
 from PyQt6.QtWidgets import (
     QAbstractItemView,
     QStyle,
     QStyledItemDelegate,
+    QToolTip,
     QTreeView,
     QWidget,
 )
 from windowchrome import apply_scrollbars
 
 from . import UI_POINT_SIZE
-from .icons import at_size, edit_icon
+from .icons import at_size, edit_icon, gear_icon
 from .menu import LAUNCH_TMUX, MenuNode
 from .style import (
     ARROW_COLOR,
@@ -56,18 +57,24 @@ EDIT_SLOT = 1
 DOWN_SLOT = 2
 UP_SLOT = 3
 ACTION_SLOT_COUNT = 4
-ACTION_AREA_WIDTH = ACTION_ICON_MARGIN + ACTION_SLOT_COUNT * (
-    ACTION_ICON_SIZE + ACTION_ICON_MARGIN
-)
+# The gear on every tmux item, which opens its session status. Unlike the
+# icons above it is on every tmux row, highlighted or not, in both modes: it
+# is how you check on a session without launching anything. Outside edit mode
+# it is the only icon, so it takes the rightmost slot; in edit mode it moves
+# one slot left of the edit icons rather than sitting under one of them.
+STATUS_SLOT = 0
+STATUS_SLOT_EDITING = ACTION_SLOT_COUNT
+STATUS_TOOLTIP = "tmux session status"
 
 
 class RowActionDelegate(QStyledItemDelegate):
-    """Draws the right-justified action icon(s) on top of the current row.
+    """Draws the right-justified action icon(s) on top of a row.
 
-    Only while the view's edit mode is on, and only on the highlighted row —
-    otherwise the row paints exactly as it did before this feature existed.
+    The edit icons only while the view's edit mode is on, and only on the
+    highlighted row. The tmux status gear on every tmux row, in both modes.
     Which icons apply to a given row (an item at the top of its level has no
-    "up", etc.) is decided by the view's `visible_action_slots`, not here.
+    "up", etc.) is decided by the view's `visible_action_slots` and
+    `status_slot`, not here.
     """
 
     def __init__(self, parent: MenuTreeView) -> None:
@@ -89,14 +96,29 @@ class RowActionDelegate(QStyledItemDelegate):
                 ("down", standard(QStyle.StandardPixmap.SP_ArrowDown), ARROW_COLOR),
             )
         }
+        # Already sized: whether it is tinted depends on which gear the theme
+        # has (see `gear_icon`).
+        self._icons["status"] = gear_icon(ACTION_ICON_SIZE, ARROW_COLOR)
 
     def paint(self, painter, option, index) -> None:
         super().paint(painter, option, index)
         view = self._view
+        status = view.status_slot(index)
+        if status is not None:
+            self._icons["status"].paint(painter, self.icon_rect(option.rect, status))
         if not view.edit_mode or index != view.currentIndex():
             return
         for slot, kind in view.visible_action_slots(index).items():
             self._icons[kind].paint(painter, self.icon_rect(option.rect, slot))
+
+    def helpEvent(self, event, view, option, index) -> bool:
+        """Over the gear, say what it does instead of the row's own tooltip."""
+        if event is not None and event.type() == QEvent.Type.ToolTip:
+            slot = self._view.status_slot(index)
+            if slot is not None and self.icon_rect(option.rect, slot).contains(event.pos()):
+                QToolTip.showText(event.globalPos(), STATUS_TOOLTIP, view)
+                return True
+        return super().helpEvent(event, view, option, index)
 
     @staticmethod
     def icon_rect(row_rect: QRect, slot: int) -> QRect:
@@ -113,6 +135,7 @@ class MenuTreeView(QTreeView):
     level_changed = pyqtSignal()
     selection_changed = pyqtSignal()
     launch_requested = pyqtSignal(object)  # the MenuNode of a script to run
+    status_requested = pyqtSignal(object)  # the MenuNode of a tmux item to check
     edit_requested = pyqtSignal(QModelIndex)
     delete_requested = pyqtSignal(QModelIndex)
     move_up_requested = pyqtSignal(QModelIndex)
@@ -162,10 +185,13 @@ class MenuTreeView(QTreeView):
         self.doubleClicked.connect(self._activate)
 
     def _stylesheet(self) -> str:
-        # Right padding only reserves room for the action icon(s) while edit
-        # mode is on; off, rows use the full width, same as before this
-        # feature existed.
-        right_padding = ACTION_AREA_WIDTH if self.edit_mode else 10
+        # Right padding reserves room for the action icons: all of them plus
+        # the tmux gear while edit mode is on, and the gear's one slot while
+        # it's off. Reserved on every row, tmux or not, because a stylesheet
+        # can't pad one row differently from the next; the names lose a
+        # little width they rarely need, and stay aligned with each other.
+        slots = STATUS_SLOT_EDITING + 1 if self.edit_mode else STATUS_SLOT + 1
+        right_padding = ACTION_ICON_MARGIN + slots * (ACTION_ICON_SIZE + ACTION_ICON_MARGIN)
         return (
             # The border replaces Fusion's near-black frame with a single gray
             # line above the footer. The other edges are left off: the menu
@@ -367,6 +393,17 @@ class MenuTreeView(QTreeView):
             slots[DOWN_SLOT] = "down"
         return slots
 
+    def status_slot(self, index: QModelIndex) -> int | None:
+        """Where `index`'s tmux status gear goes, or None if it has none.
+
+        Only a tmux item has one: no other launch mode leaves anything running
+        that could be checked on.
+        """
+        node = self.node_at(index)
+        if node is None or node.is_section or node.launch != LAUNCH_TMUX:
+            return None
+        return STATUS_SLOT_EDITING if self.edit_mode else STATUS_SLOT
+
     def neighbor_row(self, index: QModelIndex, delta: int) -> int | None:
         """The nearest visible row above (`delta` -1) or below (+1) `index`.
 
@@ -466,13 +503,24 @@ class MenuTreeView(QTreeView):
     # -- mouse -----------------------------------------------------------
 
     def mousePressEvent(self, event) -> None:
-        if self.edit_mode and event.button() == Qt.MouseButton.LeftButton:
+        if event.button() == Qt.MouseButton.LeftButton:
             pos = event.position().toPoint()
             index = self.indexAt(pos)
-            # Action icons are only drawn on the current row, so only that
+            row_rect = self.visualRect(index) if index.isValid() else QRect()
+            # The gear is on every tmux row, current or not. Its row becomes
+            # the current one first, so the highlight shows which item the
+            # dialog is about; the click itself is swallowed like the rest.
+            status = self.status_slot(index)
+            if status is not None and RowActionDelegate.icon_rect(row_rect, status).contains(
+                pos
+            ):
+                self.clearSelection()
+                self.setCurrentIndex(index)
+                self.status_requested.emit(self.node_at(index))
+                return
+            # The edit icons are only drawn on the current row, so only that
             # row's click can land on one; elsewhere this is a plain select.
-            if index.isValid() and index == self.currentIndex():
-                row_rect = self.visualRect(index)
+            if self.edit_mode and index.isValid() and index == self.currentIndex():
                 for slot, kind in self.visible_action_slots(index).items():
                     if RowActionDelegate.icon_rect(row_rect, slot).contains(pos):
                         getattr(self, self._ACTION_SIGNALS[kind]).emit(index)

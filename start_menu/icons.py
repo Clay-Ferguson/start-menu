@@ -27,6 +27,24 @@ def edit_icon(size: int) -> QIcon:
     return _glyph_icon("✎", size)
 
 
+def gear_icon(size: int, tint: str) -> QIcon:
+    """A gear, for a tmux item's session status — already through `at_size`.
+
+    Unlike the others here this one comes back sized, because whether `tint`
+    applies depends on which icon was found: the symbolic gear is a plain
+    one-color shape, recolored like the arrows so it reads on the dark
+    desktop; the full-color `emblem-system` is a gear on a filled disc, which
+    tinting would flatten into a featureless blob, so it keeps its colors.
+    """
+    icon = QIcon.fromTheme("emblem-system-symbolic")
+    if not icon.isNull():
+        return at_size(icon, size, tint)
+    icon = QIcon.fromTheme("emblem-system")
+    if not icon.isNull():
+        return at_size(icon, size)
+    return at_size(_glyph_icon("⚙", size), size, tint)
+
+
 def back_icon(style: QStyle | None, size: int) -> QIcon:
     """A left-pointing arrow for the header's "go up a level" button."""
     icon = QIcon.fromTheme("go-previous")

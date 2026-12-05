@@ -79,7 +79,7 @@ By default, Start Menu opens ready to *use* the menu, not change it. To modify a
 Turning edit mode on does three things:
 
 1. The **Edit** menu's items come alive: **New Folder** and **New Item** become available, and **Cut**, **Undo Cut** and **Paste** whenever they apply (see [Moving Items Between Folders](#moving-items-between-folders)).
-2. The currently highlighted row grows a set of action icons on its right edge: **move up**, **move down**, **edit**, and **delete** (in that order, right to left). These icons only ever appear on the highlighted row — move the highlight with the arrow keys and they follow it.
+2. The currently highlighted row grows a set of action icons on its right edge: **move up**, **move down**, **edit**, and **delete** (in that order, left to right). These icons only ever appear on the highlighted row — move the highlight with the arrow keys and they follow it. (A Tmux item's ⚙ [gear](#tmux-sessions) is not one of them: it is on every Tmux row in both modes, and in edit mode it moves just left of these.)
 3. You can select more than one row at a time — hold **Ctrl** and click to add or remove individual rows, or hold **Shift** and click to select a run of them. This is only useful for **Cut**; turning edit mode back off collapses the selection to a single row again.
 
 Edit mode is **not remembered** between runs — every time you start Start Menu, it opens with edit mode off, so you don't accidentally leave the menu editable.
@@ -94,6 +94,8 @@ While edit mode is on, the highlighted row shows up to four icons:
 - **↓ Move down** — swaps the item with the one below it. Not shown on the last item in a level.
 - **✎ Edit** — opens the editor for that row (the [folder name dialog](#renaming-a-folder) for a folder, or the [item editor dialog](#the-item-editor-dialog) for a launchable item).
 - **🗑 Delete** — removes the item, after confirming.
+
+A Tmux item's ⚙ **gear** (its session status — see [Tmux Sessions](#tmux-sessions)) isn't one of these: it shows on every Tmux row whether edit mode is on or off, and while edit mode is on it sits just to the left of the icons above.
 
 Click an icon with the mouse to trigger it, or use `↑`/`↓` to move the highlight to the row you want and click its icons — the action icons don't have their own keyboard shortcuts, since which ones apply changes row to row.
 
@@ -150,7 +152,7 @@ What that looks like in practice:
 
 - **Launch the item.** A terminal window opens with your command running in it, and a reminder in the status bar at the bottom: `Ctrl+B D = detach`.
 - **Close the window** — either by pressing `Ctrl+B` then `D`, or just closing it with the mouse. Both are safe: the command keeps running in the background.
-- **Launch the same item again later.** Start Menu notices the session is still running and asks what you want:
+- **Launch the same item again later.** Start Menu notices the session is still running and asks what you want, in a *Tmux Session Status* dialog:
   - **Attach** — reconnect to the one already running, with all its earlier output still scrolled back behind it. This is the default.
   - **Restart** — stop that session and run the item again from scratch.
   - **Terminate** — stop that session and leave it stopped; no window opens.
@@ -159,6 +161,7 @@ What that looks like in practice:
   The question includes **when the session was started**, which is worth reading. Attaching does not re-run anything, so if you've edited the script since that time, the running session is still the *old* version — restarting is what picks up your changes. (Restart and Terminate end everything in that session, so anything you've since started inside it goes too.)
 
   Restart and Terminate stop the session politely first: they press `Ctrl+C` in it, just as you would, and give the command up to 3 seconds to finish on its own — time for a server to shut down cleanly. Anything still running after that is ended forcibly.
+- **Or just check on it.** Every Tmux item has a ⚙ **gear** icon at the right end of its row — always, not only in edit mode. Clicking it opens the same *Tmux Session Status* dialog without launching anything. If the session is running, you get the same Attach / Restart / Terminate / Cancel choice described above, along with when it was started. If it isn't running, the dialog says so and offers **Start** (run it now) or **Cancel**. Hover over the gear for a reminder of what it does.
 - **If the command has finished or crashed** in the meantime, launching starts it fresh without asking. Its last output is kept on screen rather than disappearing with the window, so a command that fails immediately still leaves you something to read.
 
 Each Tmux item needs a **session name** — this is what Start Menu uses to find the running session again next time. Give each item its own name unless you deliberately want two items to share one session; two items with the same name will connect to the same running command. The name has to match exactly, so an item named `web` will never pick up a session called `web-staging`.

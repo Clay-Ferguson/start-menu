@@ -106,29 +106,10 @@ def launch(
         return f"Cannot launch '{node.name}':\n\n{path}\n\nNo such file."
 
     if node.launch == LAUNCH_TMUX:
+        error = check_tmux(node)
+        if error:
+            return error
         session = (node.tmux_session or "").strip()
-        if not session:
-            return (
-                f"Cannot launch '{node.name}':\n\n"
-                "No tmux session name is set for this item.\n\n"
-                "Edit the item and choose one."
-            )
-        if not TMUX_SESSION_RE.fullmatch(session):
-            return (
-                f"Cannot launch '{node.name}':\n\n"
-                f"'{session}' is not a usable tmux session name.\n\n"
-                "Use only letters, digits, '_' and '-'. In particular ':' and '.'\n"
-                "are how tmux separates a session from a window or pane, so a name\n"
-                "containing either would address the wrong thing."
-            )
-        # Checked here as well as in the generated script: a PATH lookup is
-        # free and gives an instant dialog, instead of a terminal window
-        # flashing open only to fail inside it.
-        if shutil.which("tmux") is None:
-            return (
-                f"Cannot launch '{node.name}':\n\n"
-                "tmux is not installed.\n\nInstall it with:  sudo apt install tmux"
-            )
         # Asked here rather than inside the generated script for the same
         # reason as the checks above: from here it can be a dialog, and the
         # answer decides whether a window is worth opening at all.
@@ -162,6 +143,40 @@ def launch(
         _spawn(argv)
     except OSError as exc:
         return f"Cannot launch '{node.name}':\n\n{exc}"
+    return None
+
+
+def check_tmux(node: MenuNode, verb: str = "launch") -> str | None:
+    """Why `node`'s tmux session can't be used at all — or None if it can.
+
+    A missing or unusable session name, or no tmux. Shared by `launch` and the
+    row's session-status gear (`MainWindow._show_tmux_status`), which would
+    otherwise report a session it can't even look for as merely "not
+    running". `verb` fills "Cannot … 'name'" in the message.
+    """
+    session = (node.tmux_session or "").strip()
+    if not session:
+        return (
+            f"Cannot {verb} '{node.name}':\n\n"
+            "No tmux session name is set for this item.\n\n"
+            "Edit the item and choose one."
+        )
+    if not TMUX_SESSION_RE.fullmatch(session):
+        return (
+            f"Cannot {verb} '{node.name}':\n\n"
+            f"'{session}' is not a usable tmux session name.\n\n"
+            "Use only letters, digits, '_' and '-'. In particular ':' and '.'\n"
+            "are how tmux separates a session from a window or pane, so a name\n"
+            "containing either would address the wrong thing."
+        )
+    # Checked here as well as in the generated script: a PATH lookup is
+    # free and gives an instant dialog, instead of a terminal window
+    # flashing open only to fail inside it.
+    if shutil.which("tmux") is None:
+        return (
+            f"Cannot {verb} '{node.name}':\n\n"
+            "tmux is not installed.\n\nInstall it with:  sudo apt install tmux"
+        )
     return None
 
 

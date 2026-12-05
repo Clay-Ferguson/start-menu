@@ -20,6 +20,7 @@ from PyQt6.QtWidgets import (
     QLabel,
     QMenuBar,
     QMessageBox,
+    QStyle,
     QToolButton,
     QVBoxLayout,
     QWidget,
@@ -28,9 +29,22 @@ from windowchrome import ToggleSwitch, apply_frame, apply_menus
 
 from . import APP_NAME, UI_POINT_SIZE, messages
 from .folder_dialog import FolderNameDialog
-from .icons import at_size, back_icon
+from .icons import at_size, back_icon, gear_icon
 from .item_dialog import ItemEditDialog
-from .launcher import TMUX_ATTACH, TMUX_CANCEL, TMUX_RESTART, TMUX_TERMINATE, launch
+from .launcher import (
+    TMUX_ABSENT,
+    TMUX_ATTACH,
+    TMUX_CANCEL,
+    TMUX_DEAD,
+    TMUX_LIVE,
+    TMUX_RESTART,
+    TMUX_TERMINATE,
+    check_tmux,
+    end_tmux_session,
+    launch,
+    tmux_session_started,
+    tmux_session_state,
+)
 from .menu import (
     TARGET_ANY_TYPE,
     TARGET_FILE_TYPE,
@@ -123,6 +137,7 @@ class MainWindow(QWidget):
         self.tree = MenuTreeView(self)
         self.tree.level_changed.connect(self._update_header)
         self.tree.launch_requested.connect(self._launch)
+        self.tree.status_requested.connect(self._show_tmux_status)
         self.tree.edit_requested.connect(self._handle_edit_icon)
         self.tree.delete_requested.connect(self._handle_delete_icon)
         self.tree.move_up_requested.connect(lambda index: self._handle_move(index, -1))
@@ -295,13 +310,17 @@ class MainWindow(QWidget):
         self.tree.ascend()
         self.tree.setFocus()
 
-    def _launch(self, node: MenuNode) -> None:
+    def _launch(self, node: MenuNode, answer: str | None = None) -> None:
         """Run a script the tree asked for, and say so if it couldn't be run.
 
         An item from the Nautilus folder expects the right-clicked file or
         folder that Nautilus would have handed it. Launched from here there is
         none, so the user picks one instead, and it runs exactly as it would
         from Nautilus on that target; cancelling the picker launches nothing.
+
+        `answer` is what to do if the item's tmux session turns out to be live,
+        when the user has already said so in the status dialog; left None, a
+        live session is asked about (`ask_running_session`).
         """
         exports: dict[str, str] | None = None
         if any(item is node for item in nautilus_items(self.nodes)):
@@ -310,11 +329,50 @@ class MainWindow(QWidget):
                 return
             exports = target_env(target)
             node = with_target(node, exports)
+        def answered(*_) -> str:
+            assert answer is not None
+            return answer
+
         error = launch(
-            node, on_running_session=partial(ask_running_session, self), exports=exports
+            node,
+            on_running_session=partial(ask_running_session, self) if answer is None else answered,
+            exports=exports,
         )
         if error:
             messages.critical(self, f"{APP_NAME} — launch failed", error)
+
+    def _show_tmux_status(self, node: MenuNode) -> None:
+        """A tmux item's gear: say whether its session is running, and act on it.
+
+        The same dialog a launch asks when the session is already live, but
+        reachable without launching anything, and so also when it isn't.
+        Terminate is done here, since it runs nothing — in particular a
+        Nautilus item asks for no target just to be stopped. Attach, Restart
+        and Start go through `_launch` with the answer already given, so they
+        behave exactly as the same choice made at launch: launch() re-reads
+        the session's state and acts only if it is still live, so a session
+        that ended while the dialog was up is simply started fresh.
+        """
+        error = check_tmux(node, "check")
+        if error:
+            messages.critical(self, f"{APP_NAME} — tmux session status", error)
+            return
+        session = (node.tmux_session or "").strip()
+        state = tmux_session_state(session)
+        started = tmux_session_started(session) if state != TMUX_ABSENT else None
+        choice = tmux_status_dialog(self, node, session, state, started)
+        if choice == TMUX_CANCEL:
+            return
+        if choice == TMUX_TERMINATE:
+            error = end_tmux_session(session)
+            if error:
+                messages.critical(
+                    self,
+                    f"{APP_NAME} — terminate failed",
+                    f"Cannot terminate '{node.name}':\n\n{error}",
+                )
+            return
+        self._launch(node, answer=choice)
 
     def _pick_nautilus_target(self, node: MenuNode) -> str | None:
         """Ask for the file or folder a Nautilus item needs. None if cancelled.
@@ -753,49 +811,80 @@ class MainWindow(QWidget):
 def ask_running_session(
     parent: QWidget | None, node: MenuNode, session: str, started: str | None
 ) -> str:
-    """Attach to `node`'s already-running tmux session, restart it, or end it?
-
-    Attaching is what this mode did unconditionally, and it stays the
-    default — but it means the script on disk is never read, so an edited
-    script appears to have no effect and the session quietly goes on
-    running the version it was started with. Saying when it started is the
-    point of the dialog: hours or days ago is the tell.
-
-    Terminate is the only way Start Menu offers to stop a session without
-    starting it again; it launches nothing.
+    """`launch()`'s `on_running_session` hook: the status dialog, session live.
 
     A function rather than a MainWindow method because the windowless
     `--nautilus` launch (see __main__) asks it too, with no parent.
     """
+    return tmux_status_dialog(parent, node, session, TMUX_LIVE, started)
+
+
+def tmux_status_dialog(
+    parent: QWidget | None, node: MenuNode, session: str, state: str, started: str | None
+) -> str:
+    """Say whether `node`'s tmux session is running, and offer what applies.
+
+    `state` is what `tmux_session_state` found. Opened two ways: by launching
+    an item whose session is live (`ask_running_session`), and by the row's
+    gear, which can find it in any state — hence one neutral title for both.
+
+    Live: Attach, Restart or Terminate. Attaching is what this mode did
+    unconditionally, and it stays the default — but it means the script on
+    disk is never read, so an edited script appears to have no effect and the
+    session quietly goes on running the version it was started with. Saying
+    when it started is the point of the dialog: hours or days ago is the tell.
+    Terminate is the only way Start Menu offers to stop a session without
+    starting it again; it launches nothing.
+
+    Not live (absent, or dead debris the wrapper clears away on launch): Start
+    only — there is nothing to attach to or end. It answers TMUX_ATTACH, which
+    is what a plain launch does when no session is running: start one.
+
+    Answers TMUX_ATTACH, TMUX_RESTART, TMUX_TERMINATE or TMUX_CANCEL.
+    """
     box = QMessageBox(parent)
-    box.setIcon(QMessageBox.Icon.Question)
-    box.setWindowTitle(f"{APP_NAME} — session already running")
-    box.setText(f"The tmux session '{session}' is already running.")
-    detail = f"Started {started}.\n\n" if started else ""
-    box.setInformativeText(
-        f"{detail}"
-        "Attach — reconnect to what's running now.\n"
-        f"Restart — end that session and run '{node.name}' again from scratch.\n"
-        "Terminate — end that session and run nothing."
-    )
-    attach = box.addButton("Attach", QMessageBox.ButtonRole.AcceptRole)
-    # Terminate is meant to sit furthest from Attach, the default. Qt lays out
-    # buttons of one role in reverse order of adding, so it's added *after*.
-    restart = box.addButton("Restart", QMessageBox.ButtonRole.DestructiveRole)
-    terminate = box.addButton("Terminate", QMessageBox.ButtonRole.DestructiveRole)
+    # The gear rather than Qt's question mark: the same picture as the row's
+    # button, at the size the style gives a message box's icon.
+    size = box.style().pixelMetric(QStyle.PixelMetric.PM_MessageBoxIconSize)
+    box.setIconPixmap(gear_icon(size, ARROW_COLOR).pixmap(QSize(size, size)))
+    box.setWindowTitle(f"{APP_NAME} — Tmux Session Status")
+    buttons: dict[object, str] = {}
+    if state == TMUX_LIVE:
+        box.setText(f"The tmux session '{session}' is running.")
+        detail = f"Started {started}.\n\n" if started else ""
+        box.setInformativeText(
+            f"{detail}"
+            "Attach — reconnect to what's running now.\n"
+            f"Restart — end that session and run '{node.name}' again from scratch.\n"
+            "Terminate — end that session and run nothing."
+        )
+        attach = box.addButton("Attach", QMessageBox.ButtonRole.AcceptRole)
+        # Terminate is meant to sit furthest from Attach, the default. Qt lays
+        # out buttons of one role in reverse order of adding, so it's added
+        # *after*.
+        restart = box.addButton("Restart", QMessageBox.ButtonRole.DestructiveRole)
+        terminate = box.addButton("Terminate", QMessageBox.ButtonRole.DestructiveRole)
+        buttons = {attach: TMUX_ATTACH, restart: TMUX_RESTART, terminate: TMUX_TERMINATE}
+        default = attach  # the safe one: restarting or terminating stops a process
+    else:
+        box.setText(f"The tmux session '{session}' is not running.")
+        if state == TMUX_DEAD:
+            # remain-on-exit left the session behind after its script ended;
+            # Start clears it away (see `_build_tmux_wrapper`).
+            when = f" (started {started})" if started else ""
+            detail = f"Its script has exited{when}.\n\n"
+        else:
+            detail = ""
+        box.setInformativeText(f"{detail}Start — run '{node.name}' in a new session.")
+        start = box.addButton("Start", QMessageBox.ButtonRole.AcceptRole)
+        buttons = {start: TMUX_ATTACH}
+        default = start
     box.addButton(QMessageBox.StandardButton.Cancel)
-    # The safe one: restarting or terminating stops a process.
-    box.setDefaultButton(attach)
+    box.setDefaultButton(default)
     apply_frame(box)
     box.exec()
-    clicked = box.clickedButton()
-    if clicked is attach:
-        return TMUX_ATTACH
-    if clicked is restart:
-        return TMUX_RESTART
-    if clicked is terminate:
-        return TMUX_TERMINATE
-    return TMUX_CANCEL  # includes closing the dialog outright
+    # Cancel, or closing the dialog outright.
+    return buttons.get(box.clickedButton(), TMUX_CANCEL)
 
 
 def _mtime(path: str) -> int | None:
